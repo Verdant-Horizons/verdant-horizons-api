@@ -1,0 +1,141 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'com.vanniktech.maven.publish' version "${maven_publish_plugin_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
+}
+
+processResources {
+    def modVersion = project.version
+    inputs.property "version", modVersion
+    filteringCharset = "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": modVersion
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+    options.compilerArgs << "-Xlint:deprecation"
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+javadoc {
+    options.encoding = 'UTF-8'
+    // The javadoc is the API's documentation, but a stray reference in it must not stop a release.
+    options.addStringOption('Xdoclint:none', '-quiet')
+}
+
+def resolveRepoUrl = {
+    def fromProperty = (findProperty('pom_repo_url') ?: '').toString().trim()
+    if (fromProperty) return fromProperty
+
+    def github = System.getenv('GITHUB_REPOSITORY')
+    if (github) return "${System.getenv('GITHUB_SERVER_URL') ?: 'https://github.com'}/${github}".toString()
+
+    try {
+        def origin = providers.exec {
+            commandLine 'git', 'config', '--get', 'remote.origin.url'
+            ignoreExitValue = true
+        }.standardOutput.asText.get().trim()
+        origin = origin
+                .replaceFirst(/^git@([^:]+):/, 'https://$1/')
+                .replaceFirst(/^ssh:\/\/git@([^\/]+)\//, 'https://$1/')
+                .replaceFirst(/^(https?:\/\/)[^@\/]+@/, '$1')   // never put credentials in a POM
+                .replaceFirst(/\.git$/, '')
+        if (origin ==~ /https?:\/\/\S+/) return origin
+    } catch (Exception ignored) {
+        // no git here, or not a clone
+    }
+    return ''
+}
+def repoUrl = resolveRepoUrl()
+def hasSigningKey = findProperty('signingInMemoryKey') || findProperty('signing.keyId')
+
+mavenPublishing {
+    publishToMavenCentral()
+    // Only with a key, so that publishToMavenLocal works without one; publishing to Central is checked below.
+    if (hasSigningKey) {
+        signAllPublications()
+    }
+
+    coordinates(project.group.toString(), project.base.archivesName.get(), project.version.toString())
+
+    pom {
+        name = project.pom_name
+        description = project.pom_description
+        inceptionYear = project.pom_inception_year
+        url = repoUrl
+        licenses {
+            license {
+                name = 'The Apache License, Version 2.0'
+                url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                distribution = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+            }
+        }
+        developers {
+            developer {
+                id = project.pom_developer_id
+                name = project.pom_developer_name
+                url = project.pom_developer_url
+            }
+        }
+        scm {
+            url = repoUrl
+            connection = "scm:git:${repoUrl}.git"
+            developerConnection = "scm:git:${repoUrl}.git"
+        }
+    }
+}
+
+// The POM lists no dependencies: the game, Fabric Loader and Fabric API are always there at runtime (fabric.mod.json
+// says so), and a Central release may only depend on artifacts that are on Central, which those are not.
+publishing {
+    publications.withType(MavenPublication).configureEach {
+        pom.withXml {
+            asNode().get('dependencies').each { asNode().remove(it) }
+        }
+    }
+}
+// Gradle's own metadata file would list them again, and Gradle prefers it over the POM.
+tasks.withType(GenerateModuleMetadata).configureEach {
+    enabled = false
+}
+
+// Fail early, with a reason, instead of after the upload (or with an unsigned upload that Central rejects).
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.project == project && it.name =~ /^publish.*MavenCentral/ }) {
+        def missing = []
+        if (!repoUrl) missing << "the repository URL: set pom_repo_url in gradle.properties, or build in GitHub Actions or in a clone that has an origin remote"
+        if (!hasSigningKey) missing << "a signing key (signingInMemoryKey, or signing.keyId with signing.password and signing.secretKeyRingFile)"
+        if (!findProperty('mavenCentralUsername') || !findProperty('mavenCentralPassword')) missing << "mavenCentralUsername and mavenCentralPassword (a Central Portal user token)"
+        if (missing) {
+            throw new GradleException("Cannot publish to Maven Central yet, missing:\n  - " + missing.join("\n  - ") + "\nSee PUBLISHING.md")
+        }
+    }
+}

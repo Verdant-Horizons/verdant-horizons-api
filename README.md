@@ -1,1 +1,1 @@
-# verdant-horizons-api
+<h1 align="center">Verdant Horizons API</h1>
