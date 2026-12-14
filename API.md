@@ -92,6 +92,11 @@ VerdantHorizonsDimensionApi.linkMaps(overworldId, mirrorId);   // a map made in 
 A dimension is given by its own id, not its dimension type's. Exact id wins over the longest prefix, then the
 namespace. Removal: `unregister`, `unregisterPrefix`, `unregisterNamespace`, `unlinkMaps`.
 
+`registerDefault(id, style)` gives a dimension base data instead: it is used only for the fields that no registration
+(nor the modpack's config) sets, and only for that exact id. It is for a mod that ships data for dimensions it does not
+own; Explorer Map hands over the look of the three vanilla ones this way, from its own `verdanthorizons` entrypoint.
+Remove one with `unregisterDefault`.
+
 ### Linked maps
 
 A map belongs to the dimension it was made in. `linkMaps` lets it be shown and explored in another too. For more than

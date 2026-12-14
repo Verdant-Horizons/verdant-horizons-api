@@ -13,7 +13,7 @@ import net.minecraft.resources.Identifier;
  * server.
  *
  * <p>When several registrations style the same dimension, the first that applies wins: its exact id, a prefix of its
- * id (the longest), and its namespace.
+ * id (the longest), and its namespace. What that leaves open is taken from a default, see {@link #registerDefault}.
  *
  * <p>A dimension is given by its own id, the one {@code /execute in} takes, and not by the id of its dimension type.
  *
@@ -95,8 +95,29 @@ public final class VerdantHorizonsDimensionApi {
         DimensionRegistry.registerNamespace(namespace, style);
     }
 
+    /**
+     * Gives a dimension base data: what it is styled with where nothing else says otherwise. It is applied field by
+     * field. A style from {@link #register} (or the modpack's config) that leaves a field out gets that field from
+     * here, and where there is none either, the dimension is treated as an unregistered one is.
+     *
+     * <p>For a mod that ships the base data for dimensions it does not own, as Explorer Map does for the vanilla ones.
+     * To style a dimension of your own, use {@link #register}. A default is for an exact id only: there are no
+     * prefixes or namespaces of them.
+     */
+    public static void registerDefault(Identifier dimension, DimensionStyle style) {
+        if (dimension == null) throw new IllegalArgumentException("Dimension id is required");
+        validate(style);
+        DimensionRegistry.registerDefault(dimension.getNamespace(), dimension.getPath(), style);
+    }
+
     // ---- Removal, for a mod that changes what it registered, or whose dimensions are removed. Each says whether
     // ---- there was something to remove.
+
+    /** Removes the default registered for exactly this dimension. */
+    public static boolean unregisterDefault(Identifier dimension) {
+        if (dimension == null) throw new IllegalArgumentException("Dimension id is required");
+        return DimensionRegistry.unregisterDefault(dimension.getNamespace(), dimension.getPath());
+    }
 
     /** Removes the style registered for exactly this dimension. */
     public static boolean unregister(Identifier dimension) {

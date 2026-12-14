@@ -30,6 +30,11 @@ public final class DimensionRegistry {
 
     private static final List<MapLink> LINKS = new CopyOnWriteArrayList<>();
 
+    // The base data a mod ships for dimensions it does not own: asked last, field by field, and only for the exact id.
+    private static final Map<String, DimensionStyle> DEFAULTS = new ConcurrentHashMap<>();
+    // Whether a default says if maps work there: that is asked every frame, and skipped when nothing was registered.
+    private static volatile boolean defaultsSayIfMapsWork;
+
     private DimensionRegistry() {}
 
     private static String key(String namespace, String path) {
@@ -50,6 +55,11 @@ public final class DimensionRegistry {
         NAMESPACES.put(namespace, style);
     }
 
+    public static synchronized void registerDefault(String namespace, String path, DimensionStyle style) {
+        DEFAULTS.put(key(namespace, path), style);
+        defaultsSayIfMapsWork = DEFAULTS.values().stream().anyMatch(s -> s.mapsEnabled() != null);
+    }
+
     // ---- Removal. Each says whether there was something to remove.
 
     public static boolean unregister(String namespace, String path) {
@@ -62,6 +72,12 @@ public final class DimensionRegistry {
 
     public static boolean unregisterNamespace(String namespace) {
         return NAMESPACES.remove(namespace) != null;
+    }
+
+    public static synchronized boolean unregisterDefault(String namespace, String path) {
+        boolean removed = DEFAULTS.remove(key(namespace, path)) != null;
+        defaultsSayIfMapsWork = DEFAULTS.values().stream().anyMatch(s -> s.mapsEnabled() != null);
+        return removed;
     }
 
     /**
@@ -77,9 +93,19 @@ public final class DimensionRegistry {
         return NAMESPACES.get(namespace);
     }
 
-    /** Whether anything was registered, so that what is asked about every frame can skip the lookup when not. */
+    /**
+     * The default registered for exactly this dimension, or null. What a registration leaves open is taken from here.
+     */
+    public static DimensionStyle findDefault(String namespace, String path) {
+        return DEFAULTS.get(key(namespace, path));
+    }
+
+    /**
+     * Whether anything was registered that can change what is asked about every frame, so that it can skip the lookup
+     * when not. Defaults count only where one says whether maps work.
+     */
     public static boolean hasRegistrations() {
-        return !EXACT.isEmpty() || !PREFIXES.isEmpty() || !NAMESPACES.isEmpty();
+        return !EXACT.isEmpty() || !PREFIXES.isEmpty() || !NAMESPACES.isEmpty() || defaultsSayIfMapsWork;
     }
 
     // ---- Links
